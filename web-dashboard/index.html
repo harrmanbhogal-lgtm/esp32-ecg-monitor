@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ECG_HACKZEE Clinical Intelligence Suite</title>
+<style>
+    body {
+        margin: 0;
+        background: radial-gradient(ellipse at 50% 45%, #14182b 0%, #080a14 55%, #03040a 100%);
+        color: #ffffff;
+        font-family: 'Segoe UI', Roboto, Helvetica, sans-serif;
+        overflow: hidden;
+    }
+    canvas { display: block; }
+
+    #dashboard-header { position: absolute; top: 20px; left: 20px; display: flex; gap: 15px; z-index: 10; pointer-events: none; }
+    .card {
+        background: rgba(10, 14, 23, 0.72);
+        backdrop-filter: blur(12px);
+        border: 1px solid rgba(0, 255, 204, 0.2);
+        border-radius: 12px;
+        padding: 18px 24px;
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+        pointer-events: auto;
+    }
+    button {
+        background: linear-gradient(135deg, #00ffcc 0%, #00bfff 100%);
+        color: #000; border: none; padding: 12px 22px; font-size: 15px; font-weight: 700;
+        cursor: pointer; border-radius: 8px; box-shadow: 0 0 20px rgba(0, 255, 204, 0.4);
+        transition: all 0.3s ease;
+    }
+    button:hover { transform: translateY(-2px); box-shadow: 0 0 30px rgba(0, 255, 204, 0.7); }
+    button.secondary {
+        background: rgba(255,255,255,0.06); color: #00ffcc; border: 1px solid rgba(0,255,204,0.35);
+        box-shadow: none; padding: 8px 14px; font-size: 12px; margin-top: 10px; width: 100%;
+    }
+    button.secondary.on { background: rgba(0,255,204,0.18); }
+    h2 { margin: 0 0 5px 0; font-size: 13px; color: #8892b0; text-transform: uppercase; letter-spacing: 1.5px; }
+    .metric-value { font-size: 36px; font-weight: 300; color: #ffffff; letter-spacing: 1px; }
+    .metric-value span { font-weight: bold; color: #ff2a5f; }
+    #bpmSource { font-size: 11px; color: #6b7694; letter-spacing: 1px; text-transform: uppercase; margin-top: 2px; }
+    #statusBadge {
+        font-size: 16px; font-weight: 700; color: #00ff88; text-transform: uppercase; letter-spacing: 1px;
+        padding: 4px 10px; background: rgba(0, 255, 136, 0.1); border-radius: 4px; display: inline-block; margin-top: 5px;
+    }
+    #instructions {
+        position: absolute; bottom: 25px; left: 20px; background: rgba(10, 14, 23, 0.8); backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.1); color: #00ffcc; font-size: 13px; padding: 10px 18px;
+        border-radius: 8px; pointer-events: none; letter-spacing: 0.5px;
+    }
+    #connection-panel { position: absolute; top: 20px; right: 20px; z-index: 10; width: 210px; }
+    #demoWrap { margin-top: 14px; font-size: 11px; color: #8892b0; letter-spacing: 1px; text-transform: uppercase; }
+    #demoWrap input { width: 100%; margin: 6px 0 0 0; accent-color: #00ffcc; }
+    #loader {
+        position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 50;
+        background: #04050a; color: #00ffcc; letter-spacing: 3px; font-size: 13px; text-transform: uppercase;
+        transition: opacity 0.8s ease;
+    }
+    #ecgWrap{position:absolute;bottom:20px;right:20px;z-index:10;padding:8px 10px 4px}
+    #ecgWrap h2{margin:0 0 2px} #ecg{display:block;width:420px;height:100px}
+    #modeSel{width:100%;margin-top:8px;background:#0a0e17;color:#00ffcc;border:1px solid rgba(0,255,204,.35);border-radius:6px;padding:6px;font-size:12px}
+    @keyframes pulseAlert{50%{box-shadow:0 0 14px #ff2a5f}}
+    #statusBadge.alert{animation:pulseAlert 1s infinite}
+</style>
+</head>
+<body>
+
+<div id="loader">Assembling anatomy…</div>
+
+<div id="dashboard-header">
+    <div class="card">
+        <h2>Live Heart Rate</h2>
+        <div class="metric-value"><span id="bpmDisplay">72</span> BPM</div>
+        <div id="bpmSource">Source: demo</div>
+    </div>
+    <div class="card">
+        <h2>AI Rhythm Diagnosis</h2>
+        <div id="statusBadge">Awaiting BLE Stream</div>
+    </div>
+</div>
+
+<div id="connection-panel" class="card">
+    <button id="connectBtn" style="width:100%">Connect ESP32 BLE</button>
+    <p id="statusDisplay" style="margin: 8px 0 0 0; color: #888; font-size: 12px;">Status: Disconnected</p>
+    <div id="demoWrap">Demo BPM
+        <input type="range" id="demoSlider" min="35" max="170" value="72">
+        <select id="modeSel"><option value="normal">Rhythm: Normal</option><option value="afib">Rhythm: AFib</option><option value="pvc">Rhythm: PVC ectopy</option></select>
+    </div>
+    <button id="condBtn" class="secondary">Show conduction system</button>
+    <button id="flowBtn" class="secondary">Show blood flow</button>
+    <button id="csvBtn" class="secondary">Export log (CSV)</button>
+</div>
+
+<div id="ecgWrap" class="card"><h2>ECG Trace</h2><canvas id="ecg" width="420" height="100"></canvas></div>
+
+<div id="instructions">
+    🖱️ <b>Interactive Mode:</b> Drag to rotate • Scroll to zoom • Right-drag to pan
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<script>
+/* =====================================================================
+   1. RENDERER / SCENE
+   ===================================================================== */
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(1.5, 1.4, 12.5);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.target.set(0, 0.7, 0);
+controls.minDistance = 4;
+controls.maxDistance = 30;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.7;
+controls.addEventListener('start', () => { controls.autoRotate = false; });
+
+/* =====================================================================
+   2. UTILITIES (noise, math)
+   ===================================================================== */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const rnd = mulberry32(11);
+
+function hash(ix,iy,iz){
+    let h=Math.imul(ix|0,374761393)^Math.imul(iy|0,668265263)^Math.imul(iz|0,1274126177);
+    h=Math.imul(h^(h>>>13),1274126177); h^=h>>>16; return (h>>>0)/4294967295;
+}
+function vn(x,y,z){
+    const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z);
+    let fx=x-ix,fy=y-iy,fz=z-iz;
+    fx=fx*fx*(3-2*fx); fy=fy*fy*(3-2*fy); fz=fz*fz*(3-2*fz);
+    const a=hash(ix,iy,iz),b=hash(ix+1,iy,iz),c=hash(ix,iy+1,iz),d=hash(ix+1,iy+1,iz);
+    const e=hash(ix,iy,iz+1),f=hash(ix+1,iy,iz+1),g=hash(ix,iy+1,iz+1),h=hash(ix+1,iy+1,iz+1);
+    const x1=a+(b-a)*fx,x2=c+(d-c)*fx,x3=e+(f-e)*fx,x4=g+(h-g)*fx;
+    const y1=x1+(x2-x1)*fy,y2=x3+(x4-x3)*fy;
+    return y1+(y2-y1)*fz;
+}
+function fbm(x,y,z,o){
+    let s=0,a=0.5,f=1,m=0;
+    for(let i=0;i<o;i++){s+=a*vn(x*f,y*f,z*f);m+=a;f*=2;a*=0.5;}
+    return s/m;
+}
+function smooth(e0,e1,x){const t=Math.max(0,Math.min(1,(x-e0)/(e1-e0)));return t*t*(3-2*t);}
+function lerp(a,b,t){return a+(b-a)*t;}
+function srgb2lin(v){return Math.pow(Math.max(0,Math.min(1,v)),2.2);}
+
+function smoothNormals(g){
+    const p=g.attributes.position,n=g.attributes.normal,m=new Map(),keys=new Array(p.count);
+    for(let i=0;i<p.count;i++){
+        const k=Math.round(p.getX(i)*1e4)+'_'+Math.round(p.getY(i)*1e4)+'_'+Math.round(p.getZ(i)*1e4);
+        keys[i]=k; let a=m.get(k); if(!a){a=[0,0,0];m.set(k,a);}
+        a[0]+=n.getX(i);a[1]+=n.getY(i);a[2]+=n.getZ(i);
+    }
+    for(let i=0;i<p.count;i++){
+        const a=m.get(keys[i]),l=Math.hypot(a[0],a[1],a[2])||1;
+        n.setXYZ(i,a[0]/l,a[1]/l,a[2]/l);
+    }
+    n.needsUpdate=true;
+}
+
+/* =====================================================================
+   3. ENVIRONMENT (wet studio reflections), LIGHTS, BUMP TEXTURE
+   ===================================================================== */
+function makeEnv(){
+    const pm=new THREE.PMREMGenerator(renderer);
+    const es=new THREE.Scene();
+    es.add(new THREE.Mesh(new THREE.SphereGeometry(60,32,16),new THREE.MeshBasicMaterial({color:0x0c0e1a,side:THREE.BackSide})));
+    const box=(w,h,c,k,pos)=>{
+        const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:new THREE.Color(c).multiplyScalar(k),side:THREE.DoubleSide}));
+        m.position.set(pos[0],pos[1],pos[2]); m.lookAt(0,0,0); es.add(m);
+    };
+    box(30,20,0xfff1e0,7,[20,26,26]);
+    box(26,10,0x6aa8ff,3,[-32,5,16]);
+    box(32,8,0xff7088,2,[0,-26,20]);
+    box(40,10,0x88ffee,4,[-10,10,-36]);
+    box(18,18,0xffffff,2.5,[32,0,-10]);
+    const rt=pm.fromScene(es,0.02); pm.dispose();
+    return rt.texture;
+}
+scene.environment = makeEnv();
+
+const keyLight = new THREE.DirectionalLight(0xfff2e6, 1.7); keyLight.position.set(4,6,8); scene.add(keyLight);
+const fillLight = new THREE.DirectionalLight(0x8fb4ff, 0.45); fillLight.position.set(-7,1,5); scene.add(fillLight);
+const rimLight = new THREE.DirectionalLight(0x00ff88, 1.4); rimLight.position.set(-3,3,-7); scene.add(rimLight);
+const rimLight2 = new THREE.DirectionalLight(0xff5577, 0.8); rimLight2.position.set(6,-2,-5); scene.add(rimLight2);
+
+function makeBump(){
+    const c=document.createElement('canvas'); c.width=c.height=512;
+    const x=c.getContext('2d'); x.fillStyle='#808080'; x.fillRect(0,0,512,512);
+    for(let i=0;i<9000;i++){
+        const v=Math.floor(80+rnd()*110);
+        x.fillStyle='rgba('+v+','+v+','+v+',0.55)';
+        x.fillRect(rnd()*512,rnd()*512,1+rnd()*2.5,1+rnd()*2.5);
+    }
+    const c2=document.createElement('canvas'); c2.width=c2.height=512;
+    const x2=c2.getContext('2d'); x2.filter='blur(1.1px)'; x2.drawImage(c,0,0);
+    const t=new THREE.CanvasTexture(c2);
+    t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(6,3);
+    t.anisotropy=renderer.capabilities.getMaxAnisotropy();
+    return t;
+}
+
+/* Fake subsurface glow: warm red fresnel emission, like light scattering through tissue */
+function addSSS(mat, r, g, b){
+    mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>',
+            '#include <emissivemap_fragment>\n' +
+            'float sssF = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))),0.0,1.0), 2.2);\n' +
+            'totalEmissiveRadiance += vec3('+r.toFixed(3)+','+g.toFixed(3)+','+b.toFixed(3)+') * sssF;'
+        );
+    };
+}
+
+/* =====================================================================
+   4. ANATOMY GENERATION
+   ===================================================================== */
+const heartGroup = new THREE.Group();
+scene.add(heartGroup);
+
+let grooveLines = [];
+function grooveDist(px,py){
+    let m=1e9;
+    for(let k=0;k<grooveLines.length;k++){
+        const poly=grooveLines[k];
+        for(let i=0;i<poly.length-1;i++){
+            const ax=poly[i][0],ay=poly[i][1],dx=poly[i+1][0]-ax,dy=poly[i+1][1]-ay;
+            let t=((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy||1); t=t<0?0:t>1?1:t;
+            const qx=ax+t*dx-px,qy=ay+t*dy-py,d=qx*qx+qy*qy;
+            if(d<m)m=d;
+        }
+    }
+    return Math.sqrt(m);
+}
+
+/* spatial hash of coronary-vessel points -> epicardial fat follows the vessels */
+const VCELL=0.35, vgrid=new Map();
+function vkey(cx,cy,cz){return (cx+60)*40000+(cy+60)*200+(cz+60);}
+function addVP(p){
+    const k=vkey(Math.floor(p.x/VCELL),Math.floor(p.y/VCELL),Math.floor(p.z/VCELL));
+    let a=vgrid.get(k); if(!a){a=[];vgrid.set(k,a);} a.push(p.x,p.y,p.z);
+}
+function vesselDist(x,y,z){
+    const cx=Math.floor(x/VCELL),cy=Math.floor(y/VCELL),cz=Math.floor(z/VCELL);
+    let m=1e9;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){
+        const a=vgrid.get(vkey(cx+i,cy+j,cz+k)); if(!a)continue;
+        for(let q=0;q<a.length;q+=3){
+            const dx=a[q]-x,dy=a[q+1]-y,dz=a[q+2]-z,d=dx*dx+dy*dy+dz*dz; if(d<m)m=d;
+        }
+    }
+    return Math.sqrt(m);
+}
+
+const rotZ=(x,y,a)=>[x*Math.cos(a)-y*Math.sin(a), x*Math.sin(a)+y*Math.cos(a)];
+const ell=(c,r,a)=>(ux,uy,uz)=>{const q=rotZ(ux*r[0],uy*r[1],a||0);return [c[0]+q[0],c[1]+q[1],c[2]+uz*r[2]];};
+
+const parts = [
+  { name:'body', center:[0.15,-0.2,0], segs:[224,160], valley:true, tint:0, seed:1, group:'vent',
+    shape:(ux,uy,uz)=>{
+        const low=uy<0?1-0.45*Math.pow(-uy,1.2):1, top=1-0.1*uy*uy, zf=uz<0?0.78:1;
+        return [0.15+ux*1.55*low*top, -0.2+uy*(uy>0?1.55:2.15), uz*1.2*low*zf];
+    } },
+  { name:'rv',    center:[-0.95,-0.55,0.45], segs:[128,96], valley:true, tint:0, seed:2, group:'vent', shape:ell([-0.95,-0.55,0.45],[0.9,1.25,0.85],0.12) },
+  { name:'conus', center:[-0.3,0.85,0.8],   segs:[64,48],  valley:false,tint:0, seed:3, wob:0.08, group:'vent', shape:ell([-0.3,0.85,0.8],[0.5,0.5,0.4]) },
+  { name:'ra',    center:[-1.45,0.95,0.0],  segs:[96,72],  valley:true, tint:1, seed:4, wob:0.06, group:'atria', shape:ell([-1.45,0.95,0.0],[0.8,1.05,0.75]) },
+  { name:'raa',   center:[-0.95,1.5,0.7],   segs:[64,48],  valley:false,tint:1, seed:5, wob:0.28, group:'atria', shape:ell([-0.95,1.5,0.7],[0.55,0.5,0.28],0.5) },
+  { name:'la',    center:[0.35,1.2,-0.95],  segs:[96,72],  valley:false,tint:1, seed:6, wob:0.05, group:'atria', shape:ell([0.35,1.2,-0.95],[1.15,0.65,0.65]) },
+  { name:'laa',   center:[1.0,1.25,0.6],    segs:[64,48],  valley:false,tint:1, seed:7, wob:0.28, group:'atria', shape:ell([1.0,1.25,0.6],[0.5,0.45,0.25],-0.6) }
+];
+
+function buildPart(part, detail){
+    const sw=detail?part.segs[0]:Math.max(24,part.segs[0]>>2), sh=detail?part.segs[1]:Math.max(16,part.segs[1]>>2);
+    const g=new THREE.SphereGeometry(1,sw,sh);
+    const pa=g.attributes.position, col=detail?new Float32Array(pa.count*3):null, c=part.center;
+    const dark=[0.416,0.071,0.09], light=[0.616,0.169,0.176], tan=[0.64,0.31,0.24];
+    const pink=[0.62,0.26,0.30], fat0=[0.85,0.66,0.37], fat1=[0.93,0.80,0.55];
+    for(let i=0;i<pa.count;i++){
+        let ux=pa.getX(i),uy=pa.getY(i),uz=pa.getZ(i);
+        if(part.wob){const k=1+part.wob*(fbm(ux*2.2+part.seed*7,uy*2.2,uz*2.2,3)-0.5)*2;ux*=k;uy*=k;uz*=k;}
+        const s=part.shape(ux,uy,uz); let x=s[0],y=s[1],z=s[2];
+        let dx=x-c[0],dy=y-c[1],dz=z-c[2]; const dl=Math.hypot(dx,dy,dz)||1; dx/=dl;dy/=dl;dz/=dl;
+        if(part.valley){
+            const d=grooveDist(x,y), w=smooth(-0.1,0.5,dz), depth=0.075*Math.exp(-(d/0.13)*(d/0.13))*w;
+            x-=dx*depth;y-=dy*depth;z-=dz*depth;
+        }
+        if(detail){
+            const vd=Math.min(vesselDist(x,y,z),9);
+            const w=0.14+0.16*vn(x*3,y*3,z*3);
+            let f=1-smooth(w*0.45,w,vd);
+            const patch=smooth(0.64,0.8,fbm(x*1.5+3,y*1.5,z*1.5,3))*smooth(-1.2,0.3,y)*0.75;
+            f=Math.max(f,patch);
+            const fatDisp=f*0.04*(0.6+0.8*vn(x*9,y*9,z*9))*smooth(0.03,0.1,vd);
+            const lumps=(fbm(x*2.5,y*2.5,z*2.5,3)-0.5)*0.05+(vn(x*16,y*16,z*16)-0.5)*0.014;
+            const dsp=fatDisp+lumps;
+            x+=dx*dsp;y+=dy*dsp;z+=dz*dsp;
+            // colour
+            const n1=fbm(x*1.8,y*1.8,z*1.8,3), n2=vn(x*22,y*22,z*22), n3=fbm(x*5,y*5,z*5,2);
+            const tw=smooth(0.55,0.8,n3)*0.5;
+            let r=lerp(dark[0],light[0],n1), gg=lerp(dark[1],light[1],n1), b=lerp(dark[2],light[2],n1);
+            r=lerp(r,tan[0],tw);gg=lerp(gg,tan[1],tw);b=lerp(b,tan[2],tw);
+            const sp=0.92+0.16*n2; r*=sp;gg*=sp;b*=sp;
+            if(part.tint){const t=0.5*part.tint;r=lerp(r,pink[0],t);gg=lerp(gg,pink[1],t);b=lerp(b,pink[2],t);}
+            const fn=vn(x*7,y*7,z*7), ff=smooth(0.15,0.7,f);
+            r=lerp(r,lerp(fat0[0],fat1[0],fn),ff);gg=lerp(gg,lerp(fat0[1],fat1[1],fn),ff);b=lerp(b,lerp(fat0[2],fat1[2],fn),ff);
+            col[i*3]=srgb2lin(r);col[i*3+1]=srgb2lin(gg);col[i*3+2]=srgb2lin(b);
+        }
+        pa.setXYZ(i,x,y,z);
+    }
+    g.computeVertexNormals(); smoothNormals(g);
+    if(detail) g.setAttribute('color',new THREE.BufferAttribute(col,3));
+    return g;
+}
+
+/* ---- tube builder with variable radius (vessels) ---- */
+function buildTube(curve, rFn, segs, radial, colorFn, seed){
+    const frames=curve.computeFrenetFrames(segs,false);
+    const pos=[],uv=[],col=[],idx=[],P=new THREE.Vector3();
+    for(let i=0;i<=segs;i++){
+        const u=i/segs; curve.getPointAt(u,P);
+        const N=frames.normals[i],B=frames.binormals[i],r=rFn(u);
+        for(let j=0;j<=radial;j++){
+            const jj=j%radial,a=jj/radial*Math.PI*2,cx=Math.cos(a),sy=Math.sin(a);
+            const wob=1+0.07*(vn(seed+jj*1.7,u*segs*0.25,seed*0.3)-0.5);
+            pos.push(P.x+(N.x*cx+B.x*sy)*r*wob, P.y+(N.y*cx+B.y*sy)*r*wob, P.z+(N.z*cx+B.z*sy)*r*wob);
+            uv.push(u*6,j/radial*2);
+            const c=colorFn(u,jj,seed);
+            col.push(srgb2lin(c[0]),srgb2lin(c[1]),srgb2lin(c[2]));
+        }
+    }
+    for(let i=0;i<segs;i++)for(let j=0;j<radial;j++){
+        const a=i*(radial+1)+j,b=(i+1)*(radial+1)+j;
+        idx.push(a,b,a+1,b,b+1,a+1);
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+    g.setIndex(idx);
+    g.computeVertexNormals(); smoothNormals(g);
+    return g;
+}
+
+/* ---- scene objects shared between build and animation ---- */
+let aortaCurve, flow, flowOn=false, FO=[], FJ=[], built=false, ventP, atriaP, aortaP, conduction, condPulses=[];
+function pivotGroup(p){
+    const outer=new THREE.Group(); outer.position.set(p[0],p[1],p[2]);
+    const inner=new THREE.Group(); inner.position.set(-p[0],-p[1],-p[2]); outer.add(inner);
+    return {outer:outer,inner:inner};
+}
+
+function buildHeart(){
+    const bump=makeBump();
+    const muscleMat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:0.5,metalness:0,clearcoat:0.75,clearcoatRoughness:0.26,bumpMap:bump,bumpScale:0.9,envMapIntensity:1.15});
+    const vesselMat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:0.4,metalness:0,clearcoat:0.55,clearcoatRoughness:0.3,bumpMap:bump,bumpScale:0.5,envMapIntensity:1.0,side:THREE.DoubleSide});
+    addSSS(muscleMat,0.30,0.025,0.03);
+    addSSS(vesselMat,0.18,0.03,0.04);
+
+    /* --- grooves (interventricular + AV + circumflex), defined in anterior xy-plane --- */
+    const sp2=(pts,n)=>new THREE.SplineCurve(pts.map(p=>new THREE.Vector2(p[0],p[1]))).getPoints(n||70).map(v=>[v.x,v.y]);
+    const ladCtl=[[-0.45,1.15],[-0.42,0.4],[-0.33,-0.4],[-0.18,-1.2],[0.0,-1.95],[0.1,-2.2]];
+    const rcaCtl=[[-0.2,1.15],[-0.6,0.85],[-1.0,0.76],[-1.4,0.6],[-1.65,0.2],[-1.72,-0.4],[-1.6,-1.0],[-1.3,-1.45]];
+    const cxCtl=[[-0.2,1.15],[0.35,1.0],[0.9,0.85],[1.35,0.45],[1.55,-0.1],[1.45,-0.7]];
+    const LAD=sp2(ladCtl),RCA=sp2(rcaCtl),CX=sp2(cxCtl);
+    grooveLines=[LAD,RCA,CX];
+
+    /* --- low-res proxies used only to project vessels onto the surface --- */
+    const proxyGroup=new THREE.Group();
+    const proxyMat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide});
+    parts.forEach(p=>proxyGroup.add(new THREE.Mesh(buildPart(p,false),proxyMat)));
+    proxyGroup.updateMatrixWorld(true);
+    const ray=new THREE.Raycaster();
+    function surfacePoint(x,y,lift){
+        ray.set(new THREE.Vector3(x,y,8),new THREE.Vector3(0,0,-1));
+        const h=ray.intersectObjects(proxyGroup.children,false);
+        if(!h.length)return null;
+        return h[0].point.clone().addScaledVector(h[0].face.normal,lift);
+    }
+
+    /* --- coronary tree --- */
+    const specs=[];
+    function walk(start,ang,len,wob){
+        const pts=[[start[0],start[1]]]; let x=start[0],y=start[1]; const n=9;
+        for(let i=0;i<n;i++){ang+=(rnd()-0.5)*wob;x+=Math.cos(ang)*len/n;y+=Math.sin(ang)*len/n;pts.push([x,y]);}
+        return pts;
+    }
+    function addVessel(pts2,r0,r1,kind,depth){
+        const dense=new THREE.SplineCurve(pts2.map(p=>new THREE.Vector2(p[0],p[1]))).getPoints(Math.max(26,pts2.length*5));
+        const p3=[]; dense.forEach(v=>{const q=surfacePoint(v.x,v.y,0.006); if(q)p3.push(q);});
+        if(p3.length<6)return;
+        specs.push({curve:new THREE.CatmullRomCurve3(p3,false,'centripetal'),r0:r0,r1:r1,kind:kind});
+        p3.forEach(addVP);
+        if(depth<1){
+            for(let k=0;k<2;k++){
+                const i=2+Math.floor(rnd()*Math.max(1,pts2.length-4)), a=pts2[i], b=pts2[Math.min(pts2.length-1,i+1)];
+                const ang=Math.atan2(b[1]-a[1],b[0]-a[0])+(k?-1:1)*(0.6+rnd()*0.5);
+                addVessel(walk(a,ang,0.35+rnd()*0.3,0.7),r0*0.55,r0*0.2,kind,depth+1);
+            }
+        }
+    }
+    function spawn(poly,count,t0,t1,side,r0,lmin,lmax,kind){
+        for(let k=0;k<count;k++){
+            const t=t0+(t1-t0)*(k+0.3+rnd()*0.5)/count;
+            const i=Math.min(poly.length-2,Math.floor(t*(poly.length-1))), a=poly[i], b=poly[i+1];
+            const ang=Math.atan2(b[1]-a[1],b[0]-a[0])+side*(0.6+rnd()*0.7);
+            addVessel(walk(a,ang,lmin+rnd()*(lmax-lmin),0.6),r0,r0*0.3,kind||'artery',0);
+        }
+    }
+    addVessel(ladCtl,0.055,0.03,'artery',1);
+    addVessel(rcaCtl,0.055,0.035,'artery',1);
+    addVessel(cxCtl,0.05,0.03,'artery',1);
+    addVessel([[1.35,0.45],[1.4,-0.2],[1.25,-0.9],[0.85,-1.6]],0.035,0.015,'artery',0);
+    addVessel([[-0.4,0.3],[0.1,0.45],[0.6,0.2],[0.95,-0.3],[1.05,-0.9]],0.03,0.012,'artery',0);
+    addVessel([[-0.3,-0.5],[0.2,-0.5],[0.6,-0.9],[0.75,-1.5]],0.028,0.012,'artery',0);
+    addVessel([[0.15,-1.9],[0.0,-1.2],[-0.18,-0.4],[-0.25,0.4],[-0.28,1.0],[0.2,0.9],[0.8,0.75],[1.25,0.35],[1.5,-0.1],[1.55,-0.6]],0.05,0.03,'vein',1);
+    spawn(LAD,6,0.15,0.9,+1,0.026,0.6,1.1);
+    spawn(LAD,2,0.3,0.8,-1,0.022,0.4,0.7);
+    spawn(RCA,6,0.1,0.95,+1,0.026,0.5,0.9);
+    spawn(CX,5,0.15,0.95,-1,0.026,0.6,1.0);
+    spawn(LAD,3,0.2,0.9,+1,0.02,0.5,0.9,'vein');
+
+    /* --- final muscle meshes --- */
+    ventP=pivotGroup([0,-0.5,0]); atriaP=pivotGroup([-0.5,1.1,-0.4]); aortaP=pivotGroup([0.5,2.2,-0.4]);
+    heartGroup.add(ventP.outer,atriaP.outer,aortaP.outer);
+    parts.forEach(p=>{
+        const m=new THREE.Mesh(buildPart(p,true),muscleMat);
+        (p.group==='vent'?ventP:atriaP).inner.add(m);
+    });
+
+    /* --- coronary vessel meshes --- */
+    specs.forEach((s,idx)=>{
+        const isVein=s.kind==='vein', seed=idx*3.7+1;
+        const c0=isVein?[0.30,0.22,0.48]:[0.65,0.12,0.15];
+        const g=buildTube(s.curve,u=>lerp(s.r0,s.r1,u),Math.max(24,Math.round(s.curve.getLength()*30)),8,
+            (u,j,sd)=>{const k=0.88+0.24*vn(j*2.1+sd,u*8,sd);return [c0[0]*k,c0[1]*k,c0[2]*k];},seed);
+        ventP.inner.add(new THREE.Mesh(g,vesselMat));
+    });
+
+    /* --- great vessels --- */
+    const wallCol=(base)=>(u,j,sd)=>{
+        const k=0.86+0.22*vn(j*2.7+sd,u*4,sd)+0.06*(vn(j*9,u*30,sd)-0.5);
+        return [base[0]*k,base[1]*k,base[2]*k];
+    };
+    const GV=[
+      {pts:[[0,1.0,0.1],[0,1.6,0.05],[0,2.3,-0.05],[0.4,2.9,-0.25],[1.0,3.0,-0.5],[1.5,2.6,-0.7],[1.6,1.8,-0.8],[1.6,0.9,-0.85]],r:u=>0.31+0.1*Math.exp(-u*12)-0.04*u,col:[0.72,0.45,0.38],aorta:true},
+      {pts:[[0.15,2.9,-0.2],[0.05,3.4,-0.2],[0.0,3.9,-0.2]],r:u=>0.16-0.02*u,col:[0.70,0.43,0.37],aorta:true},
+      {pts:[[0.6,3.0,-0.3],[0.55,3.5,-0.3],[0.5,4.0,-0.3]],r:u=>0.10,col:[0.70,0.43,0.37],aorta:true},
+      {pts:[[1.0,2.98,-0.5],[1.2,3.4,-0.5],[1.35,3.85,-0.5]],r:u=>0.12,col:[0.70,0.43,0.37],aorta:true},
+      {pts:[[-0.25,1.0,0.8],[-0.3,1.6,0.75],[-0.2,2.05,0.4],[0.0,2.4,0.0]],r:u=>0.36-0.05*u,col:[0.64,0.40,0.42]},
+      {pts:[[0.0,2.4,0.0],[0.6,2.4,-0.4],[1.3,2.15,-0.75],[1.8,1.9,-1.0]],r:u=>0.25-0.04*u,col:[0.62,0.40,0.45]},
+      {pts:[[0.0,2.4,0.0],[-0.5,2.4,-0.4],[-1.1,2.35,-0.65],[-1.7,2.25,-0.85]],r:u=>0.25-0.04*u,col:[0.62,0.40,0.45]},
+      {pts:[[-1.3,1.4,0.1],[-1.32,2.2,0.0],[-1.3,3.2,-0.05]],r:u=>0.26,col:[0.50,0.36,0.55]},
+      {pts:[[-1.25,0.2,-0.3],[-1.25,-0.5,-0.45],[-1.2,-1.1,-0.5]],r:u=>0.30,col:[0.50,0.36,0.55]},
+      {pts:[[0.9,1.0,-1.1],[1.5,1.2,-1.35]],r:u=>0.17,col:[0.56,0.34,0.50]},
+      {pts:[[1.0,0.7,-1.15],[1.7,0.7,-1.4]],r:u=>0.17,col:[0.56,0.34,0.50]},
+      {pts:[[-0.3,1.1,-1.3],[-0.9,1.3,-1.6]],r:u=>0.17,col:[0.56,0.34,0.50]},
+      {pts:[[-0.3,0.75,-1.3],[-0.95,0.75,-1.65]],r:u=>0.17,col:[0.56,0.34,0.50]}
+    ];
+    GV.forEach((v,i)=>{
+        const curve=new THREE.CatmullRomCurve3(v.pts.map(p=>new THREE.Vector3(p[0],p[1],p[2])),false,'catmullrom',0.5);
+        if(i===0)aortaCurve=curve;
+        const g=buildTube(curve,v.r,56,20,wallCol(v.col),i*5.3+2);
+        const m=new THREE.Mesh(g,vesselMat);
+        (v.aorta?aortaP.inner:heartGroup).add(m);
+    });
+
+    /* --- conduction system overlay (hidden until toggled) --- */
+    conduction=new THREE.Group(); conduction.visible=false; heartGroup.add(conduction);
+    const cm=new THREE.MeshBasicMaterial({color:0x00ffd0,transparent:true,opacity:0.9,depthTest:false,blending:THREE.AdditiveBlending});
+    const pm=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,depthTest:false,blending:THREE.AdditiveBlending});
+    const paths=[
+      {p:[[-1.3,1.7,0.1],[-1.15,1.2,0.0],[-0.8,0.8,-0.05],[-0.5,0.55,-0.1]],t0:0.0,t1:0.1},
+      {p:[[-0.5,0.55,-0.1],[-0.4,0.2,0.0],[-0.3,-0.3,0.15]],t0:0.1,t1:0.16},
+      {p:[[-0.3,-0.3,0.15],[-0.1,-1.0,0.2],[0.05,-1.8,0.1]],t0:0.16,t1:0.28},
+      {p:[[-0.3,-0.3,0.15],[-0.6,-1.0,0.45],[-0.8,-1.5,0.5]],t0:0.16,t1:0.28},
+      {p:[[0.05,-1.8,0.1],[0.6,-1.4,0.3],[1.0,-0.6,0.4]],t0:0.28,t1:0.42},
+      {p:[[0.05,-1.8,0.1],[0.8,-1.2,-0.3],[1.2,-0.2,-0.4]],t0:0.28,t1:0.42},
+      {p:[[-0.8,-1.5,0.5],[-1.3,-0.8,0.6],[-1.5,0.0,0.5]],t0:0.28,t1:0.42}
+    ];
+    paths.forEach(pt=>{
+        const c=new THREE.CatmullRomCurve3(pt.p.map(a=>new THREE.Vector3(a[0],a[1],a[2])));
+        const t=new THREE.Mesh(new THREE.TubeGeometry(c,30,0.022,6,false),cm); t.renderOrder=10; conduction.add(t);
+        const s=new THREE.Mesh(new THREE.SphereGeometry(0.075,12,12),pm); s.renderOrder=11; s.visible=false; conduction.add(s);
+        condPulses.push({curve:c,mesh:s,t0:pt.t0,t1:pt.t1});
+    });
+    [[-1.3,1.7,0.1],[-0.5,0.55,-0.1]].forEach(a=>{
+        const n=new THREE.Mesh(new THREE.SphereGeometry(0.11,16,16),new THREE.MeshBasicMaterial({color:0xffe066,transparent:true,opacity:0.95,depthTest:false,blending:THREE.AdditiveBlending}));
+        n.position.set(a[0],a[1],a[2]); n.renderOrder=11; conduction.add(n);
+    });
+
+    /* --- blood-flow particles (hidden until toggled) --- */
+    const NP=70,pg=new THREE.BufferGeometry();
+    pg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(NP*3),3));
+    for(let i=0;i<NP;i++){FO.push(i/NP);FJ.push([(Math.random()-.5)*.3,(Math.random()-.5)*.3,(Math.random()-.5)*.3]);}
+    flow=new THREE.Points(pg,new THREE.PointsMaterial({color:0xff7777,size:0.09,transparent:true,opacity:0.9,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending}));
+    flow.renderOrder=9; flow.visible=false; flow.frustumCulled=false; aortaP.inner.add(flow);
+
+    heartGroup.rotation.set(0.05,0.3,0.38);
+    built=true;
+}
+
+/* =====================================================================
+   5. ANIMATION: physiological cardiac cycle
+   ===================================================================== */
+let currentBPM=72, phase=0, lastT=0, bleLive=false, condOn=false, rate=1, beatNo=0, pvc=false, mode='normal', liveECG=false, acc=0, flowPos=0, curState='', pk=0, lastR=0, prevS=0;
+const ecgBuf=new Array(400).fill(0), logRows=[['time','bpm','state']];
+const clock=new THREE.Clock();
+const badge=document.getElementById('statusBadge');
+
+function updateState(){
+    let txt, col, bg, rim;
+    if(currentBPM<60){txt='Bradycardia (Slow)';col='#00ccff';bg='rgba(0,204,255,0.1)';rim=0x0088ff;}
+    else if(currentBPM>100){txt='Tachycardia (Elevated)';col='#ffaa00';bg='rgba(255,170,0,0.1)';rim=0xffaa00;}
+    else {txt='Normal Sinus Rhythm';col='#00ff88';bg='rgba(0,255,136,0.1)';rim=0x00ff88;}
+    if(mode==='afib'){txt='Atrial Fibrillation (demo)';col='#ff4d6d';bg='rgba(255,77,109,0.12)';rim=0xff3355;}
+    else if(mode==='pvc'){txt='PVC Ectopy (demo)';col='#ff4d6d';bg='rgba(255,77,109,0.12)';rim=0xff3355;}
+    badge.classList.toggle('alert',txt.indexOf('Normal')<0); curState=txt;
+    badge.innerText=txt; badge.style.color=col; badge.style.background=bg;
+    rimLight.color.setHex(rim);
+}
+updateState();
+
+function nextBeat(){
+    beatNo++; pvc=false; rate=1;
+    if(mode==='afib') rate=0.6+Math.random()*0.9;
+    else if(mode==='pvc'){ if(beatNo%6===0){rate=1.8;pvc=true;} else if(beatNo%6===1) rate=0.6; }
+}
+function gauss(x,c,w){const d=(x-c)/w;return Math.exp(-d*d);}
+function ecgAt(p){
+    let v=0;
+    if(pvc) v=1.3*gauss(p,0.11,0.045)-0.45*gauss(p,0.34,0.07);
+    else{ if(mode!=='afib') v+=0.12*gauss(p,0.03,0.03);
+          v+=-0.12*gauss(p,0.095,0.012)+gauss(p,0.11,0.014)-0.25*gauss(p,0.127,0.012)+0.3*gauss(p,0.33,0.055); }
+    if(mode==='afib') v+=0.04*(Math.random()-0.5)+0.03*Math.sin(p*90);
+    return v+0.01*(Math.random()-0.5);
+}
+function pushLive(s){
+    liveECG=true; ecgBuf.push(s); ecgBuf.shift();
+    const mx=Math.max.apply(null,ecgBuf), mn=Math.min.apply(null,ecgBuf), thr=mn+0.65*(mx-mn), now=performance.now();
+    if(mx>mn && prevS<=thr && s>thr && now-lastR>300){ phase=0.11; lastR=now; }   // R-peak -> beat sync
+    prevS=s;
+}
+const ecgC=document.getElementById('ecg'), ecgX=ecgC.getContext('2d');
+function drawECG(){
+    const w=ecgC.width,h=ecgC.height; ecgX.clearRect(0,0,w,h);
+    let mn=1e9,mx=-1e9; for(const v of ecgBuf){if(v<mn)mn=v;if(v>mx)mx=v;}
+    const rg=Math.max(mx-mn,0.5);
+    ecgX.strokeStyle='#00ffcc'; ecgX.lineWidth=1.6; ecgX.shadowColor='#00ffcc'; ecgX.shadowBlur=6; ecgX.beginPath();
+    for(let i=0;i<ecgBuf.length;i++){
+        const x=i/(ecgBuf.length-1)*w, y=h-8-(ecgBuf[i]-mn)/rg*(h-16);
+        i?ecgX.lineTo(x,y):ecgX.moveTo(x,y);
+    }
+    ecgX.stroke();
+}
+
+function animate(){
+    requestAnimationFrame(animate);
+    const t=clock.getElapsedTime(), dt=Math.min(0.05,t-lastT); lastT=t;
+    controls.update();
+    if(built){
+        phase+=dt*currentBPM/60*rate; if(phase>=1){phase%=1;nextBeat();}
+        const a=(phase<0.12&&mode!=='afib'&&!pvc)?Math.pow(Math.sin(Math.PI*phase/0.12),1.5):0;            // atrial systole
+        const v=(phase>=0.12&&phase<0.46)?Math.pow(Math.sin(Math.PI*(phase-0.12)/0.34),1.2):0;             // ventricular systole
+        const ap=(phase>=0.2&&phase<0.6)?Math.pow(Math.sin(Math.PI*(phase-0.2)/0.4),2):0;                  // aortic pressure wave
+        ventP.outer.scale.set(1-0.06*v,1-0.045*v,1-0.06*v);
+        ventP.outer.rotation.y=0.05*v;                                                                      // wringing twist
+        atriaP.outer.scale.setScalar(1-0.05*a+0.03*v+(mode==='afib'?0.012*Math.sin(t*38):0));
+        aortaP.outer.scale.set(1+0.04*ap,1+0.01*ap,1+0.04*ap);
+        if(conduction.visible){
+            for(let i=0;i<condPulses.length;i++){
+                const c=condPulses[i], s=(phase-c.t0)/(c.t1-c.t0);
+                if(s>=0&&s<=1){c.mesh.visible=true;c.curve.getPoint(s,c.mesh.position);} else c.mesh.visible=false;
+            }
+        }
+    }
+    acc+=dt;
+    while(acc>=0.01){ acc-=0.01; if(!liveECG){ecgBuf.push(ecgAt(phase));ecgBuf.shift();} }
+    drawECG();
+    if(built&&flowOn){
+        flowPos+=dt*0.22*(currentBPM/72)*(1+((phase>0.2&&phase<0.6)?1.2:0));
+        const pp=flow.geometry.attributes.position,P=new THREE.Vector3();
+        for(let i=0;i<FO.length;i++){aortaCurve.getPointAt((FO[i]+flowPos)%1,P);pp.setXYZ(i,P.x+FJ[i][0],P.y+FJ[i][1],P.z+FJ[i][2]);}
+        pp.needsUpdate=true;
+    }
+    renderer.render(scene,camera);
+}
+animate();
+
+window.addEventListener('resize',()=>{
+    camera.aspect=window.innerWidth/window.innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth,window.innerHeight);
+});
+
+setTimeout(()=>{
+    buildHeart();
+    const l=document.getElementById('loader'); l.style.opacity='0'; setTimeout(()=>l.remove(),900);
+},60);
+
+/* =====================================================================
+   6. UI
+   ===================================================================== */
+document.getElementById('demoSlider').addEventListener('input',e=>{
+    if(bleLive)return;
+    currentBPM=parseFloat(e.target.value);
+    document.getElementById('bpmDisplay').innerText=currentBPM.toFixed(0);
+    updateState();
+});
+document.getElementById('condBtn').addEventListener('click',e=>{
+    condOn=!condOn; if(conduction)conduction.visible=condOn;
+    e.target.classList.toggle('on',condOn);
+    e.target.innerText=condOn?'Hide conduction system':'Show conduction system';
+});
+
+document.getElementById('modeSel').addEventListener('change',e=>{mode=e.target.value;beatNo=0;rate=1;pvc=false;updateState();});
+(function(){const b=document.getElementById('flowBtn');let on=false;
+  b.addEventListener('click',()=>{on=!on;flowOn=on;if(flow)flow.visible=on;b.classList.toggle('on',on);b.innerText=on?'Hide blood flow':'Show blood flow';});})();
+document.getElementById('csvBtn').addEventListener('click',()=>{
+    const b=new Blob([logRows.map(r=>r.join(',')).join('\n')],{type:'text/csv'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='ecg_log.csv'; a.click();
+});
+setInterval(()=>{logRows.push([new Date().toISOString(),currentBPM.toFixed(0),'"'+curState+'"']); if(logRows.length>7200)logRows.splice(1,1000);},1000);
+
+/* =====================================================================
+   7. WEB BLUETOOTH API (unchanged protocol; optional 3rd value = raw ECG sample)
+   ===================================================================== */
+const SERVICE_UUID="4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+const CHAR_UUID="beb5483e-36e1-4688-b7f5-ea07361b26a8";
+
+document.getElementById('connectBtn').addEventListener('click',async()=>{
+    try{
+        document.getElementById('statusDisplay').innerText="Status: Scanning...";
+        const device=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE_UUID]}]});
+        const server=await device.gatt.connect();
+        const service=await server.getPrimaryService(SERVICE_UUID);
+        const characteristic=await service.getCharacteristic(CHAR_UUID);
+        await characteristic.startNotifications();
+
+        bleLive=true; mode='normal'; liveECG=false; updateState();
+        document.getElementById('statusDisplay').innerText="Status: Connected (BLE)";
+        document.getElementById('statusDisplay').style.color="#00ffcc";
+        document.getElementById('connectBtn').style.display='none';
+        document.getElementById('demoWrap').style.display='none';
+        document.getElementById('bpmSource').innerText='Source: live BLE';
+
+        characteristic.addEventListener('characteristicvaluechanged',(event)=>{
+            const telemetryString=new TextDecoder('utf-8').decode(event.target.value);
+            const dataTokens=telemetryString.split(',');
+            if(dataTokens.length>=3){const sv=parseFloat(dataTokens[0]); if(!isNaN(sv))pushLive(sv);}
+            if(dataTokens.length>=2){
+                const incomingBPM=parseFloat(dataTokens[1]);
+                if(incomingBPM>0){
+                    currentBPM=incomingBPM;
+                    document.getElementById('bpmDisplay').innerText=currentBPM.toFixed(0);
+                    updateState();
+                }
+            }
+        });
+    }catch(error){
+        console.log(error);
+        document.getElementById('statusDisplay').innerText="Status: Connection Failed";
+        document.getElementById('statusDisplay').style.color="#ff3366";
+    }
+});
+</script>
+</body>
+</html>

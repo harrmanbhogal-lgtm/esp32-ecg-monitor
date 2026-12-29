@@ -1,0 +1,11 @@
+# PlatformIO / VS Code local build & editor files
+.pio/
+.vscode/
+
+# MATLAB auto-save backup files
+*.asv
+
+# Generated patient session logs & PDF reports
+clinical_session_*.csv
+clinical_session_*.mat
+Clinical_Report_*.pdf
