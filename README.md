@@ -28,5 +28,10 @@ A dual-core, 250 Hz biomedical ECG monitoring system built on the ESP32 and AD82
 
 Streamed at 250 Hz (`115200` baud over Serial, and BLE Characteristic `beb5483e-36e1-4688-b7f5-ea07361b26a8`):
 
+## Dataset & References
+ECG reference waveforms and arrhythmia validation data were sourced from the [MIT-BIH Arrhythmia Database](https://physionet.org/content/mitdb/) on PhysioNet:
+* Moody, G., & Mark, R. (2005). *MIT-BIH Arrhythmia Database* (version 1.0.0). PhysioNet. https://doi.org/10.13026/C2F305
+* Moody, G. B., & Mark, R. G. (2001). The impact of the MIT-BIH Arrhythmia Database. *IEEE Engineering in Medicine and Biology Magazine*, 20(3), 45–50.
+
 ```text
 <filtered_mV>,<bpm>,<verdict>,<beat_flag>,<lag_samples>,<rr_ms>
