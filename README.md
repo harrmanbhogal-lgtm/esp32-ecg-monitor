@@ -33,5 +33,15 @@ ECG reference waveforms and arrhythmia validation data were sourced from the [MI
 * Moody, G., & Mark, R. (2005). *MIT-BIH Arrhythmia Database* (version 1.0.0). PhysioNet. https://doi.org/10.13026/C2F305
 * Moody, G. B., & Mark, R. G. (2001). The impact of the MIT-BIH Arrhythmia Database. *IEEE Engineering in Medicine and Biology Magazine*, 20(3), 45–50.
 
+## Screenshots
+
+### 3D Web Bluetooth Heart Visualizer
+![3D Heart Visualizer](assets/web-dashboard.png)
+
+### MATLAB AI Clinical Dashboard
+![MATLAB Dashboard](assets/matlab-dashboard.png)
+
+### Hardware Setup (ESP32 + AD8232 + OLED)
+![Hardware Setup](assets/hardware-setup.jpg)
 ```text
 <filtered_mV>,<bpm>,<verdict>,<beat_flag>,<lag_samples>,<rr_ms>
